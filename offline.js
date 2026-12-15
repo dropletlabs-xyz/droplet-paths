@@ -1,5 +1,5 @@
-/* Droplet Labs · Paths — "Save all paths for offline".
-   Lives in the bottom row of the Paths menu. Saving lists every file of the hub and of each
+/* Droplet Paths — "Save all courses for offline use".
+   Lives in a quiet row at the foot of the page (the phone menu links to it). Saving lists every file of the hub and of each
    course (from the GitHub API, so new lessons are included automatically; offline-files.json is
    the fallback), stores them in the Cache API, and registers sw.js to serve them offline.
    Re-saving only fetches files whose git sha changed. Remove deletes everything and the worker.
@@ -8,7 +8,7 @@
   'use strict';
   var P = window.PATHS, D = window.DLPaths;
   var row = document.getElementById('offRow');
-  if (!row || !D) return;
+  if (!row || !D || !D.offline) return;   // only where the courses share this page's address
   if (!('serviceWorker' in navigator) || !('caches' in window) || !window.isSecureContext) return;
   row.hidden = false;
 
@@ -238,14 +238,11 @@
     note.hidden = !msg; note.textContent = msg;
     note.classList.toggle('warn', !!state.warn && msg === state.msg);
   }
-  // tick saved courses in the Paths menu
+  // mark the saved courses in the course list
   function markPanel() {
     var saved = state.meta ? state.meta.courses : [];
-    var byUrl = {}; P.courses.forEach(function (c) { byUrl[c.url] = c.id; });
-    document.querySelectorAll('#ppGrid .pp-item').forEach(function (a) {
-      var on = saved.indexOf(byUrl[a.getAttribute('href')]) > -1, em = a.querySelector('em');
-      a.classList.toggle('is-off', on);
-      if (em) { if (on) { em.setAttribute('data-off', ''); a.title = T('saved'); } else { em.removeAttribute('data-off'); a.removeAttribute('title'); } }
+    document.querySelectorAll('.wk-row[data-id]').forEach(function (a) {
+      a.classList.toggle('is-off', saved.indexOf(a.getAttribute('data-id')) > -1);
     });
   }
 
@@ -255,13 +252,16 @@
   window.addEventListener('dl:layout', function () { render(); markPanel(); });
   window.addEventListener('online', render);
   window.addEventListener('offline', render);
-  // size estimate, loaded the first time the menu opens
+  // size estimate, loaded the first time the row comes near the screen
   var est = false;
   function estimate() {
     if (est) return; est = true;
     loadFallback().then(function (fb) { if (fb && fb.totalBytes) { state.estimate = fb.totalBytes; render(); } });
   }
-  ['pathsBtn', 'menuBtn'].forEach(function (id) { var b = $(id); if (b) b.addEventListener('click', estimate); });
+  if ('IntersectionObserver' in window) {
+    var seen = new IntersectionObserver(function (en) { if (en.some(function (e) { return e.isIntersecting; })) { seen.disconnect(); estimate(); } }, { rootMargin: '400px' });
+    seen.observe(row);
+  } else estimate();
 
   var ready = readMeta().then(function (meta) {
     if (meta) {

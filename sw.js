@@ -83,9 +83,9 @@ async function withShell(res, url) {
 
 function offlinePage(url) {
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Offline · Droplet Labs Paths</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070B1C;color:#EEF0FA;font:16px/1.6 system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box;text-align:center}
-a{display:inline-block;margin-top:18px;padding:12px 20px;border-radius:14px;background:#F2F2F0;color:#070B1C;text-decoration:none;font-weight:600}p{margin:6px 0;color:rgba(222,227,250,.75)}</style></head>
-<body><div><h1 style="font-weight:500;margin:0 0 8px">You're offline</h1><p>This page wasn't saved for offline use.</p><p>这个页面没有存到离线副本里。</p><a href="/">All paths · 全部课程</a></div></body></html>`;
+<title>Offline · Droplet Paths</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0C1230;color:#EEF0FA;font:16px/1.6 system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box;text-align:center}
+a{display:inline-block;margin-top:18px;padding:12px 20px;border-radius:999px;background:#EEF0FA;color:#0C1230;text-decoration:none;font-weight:600}p{margin:6px 0;color:rgba(222,227,250,.75)}</style></head>
+<body><div><h1 style="font-weight:500;margin:0 0 8px">You're offline</h1><p>This page was not saved for offline use</p><p>这个页面没有保存到离线副本</p><a href="/">All courses · 全部课程</a></div></body></html>`;
   return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 

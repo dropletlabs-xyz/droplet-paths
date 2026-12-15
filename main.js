@@ -1,21 +1,31 @@
-/* Droplet Labs · Paths — UI layer. Builds every section from courses.js. */
+/* Droplet Paths — page script. Builds every section from courses.js.
+   Language: saved choice, then ?lang=zh|en, then the browser's language.
+   Debug: ?static freezes motion and keeps the still picture (screenshots), ?bare shows the film alone
+   (tools/capture.mjs), ?q=bitcoin opens with that search already run, ?menu opens the phone menu. */
 (function () {
   'use strict';
-  var P = window.PATHS, C = window.COPY, courses = P.courses;
-  var $ = function (s, r) { return (r || document).querySelector(s); };
-  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var fine = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  var nav = document.getElementById('nav');
+  var P = window.PATHS, C = window.COPY, courses = P.courses, doc = document, html = doc.documentElement;
+  var $ = function (s, r) { return (r || doc).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || doc).querySelectorAll(s)); };
+  var Q = new URLSearchParams(location.search);
+  var STATIC = Q.has('static'), BARE = Q.has('bare');
+  if (STATIC) html.classList.add('static');
+  if (BARE) html.classList.add('bare');
+  /* Saving for offline use needs this page and the courses under one address (a service worker cannot serve another site).
+     Where they are apart, the offline row stays hidden and the copy that mentions it is swapped. ?nooffline previews that. */
+  var OFFLINE = !Q.has('nooffline') && (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) || P.courses.every(function (c) {
+    try { return new URL(c.url, location.href).origin === location.origin; } catch (e) { return false; }
+  }));
 
-  function rgb(hex) { var n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].join(','); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function tint(el, c) { el.style.setProperty('--c', c.color); el.style.setProperty('--c-rgb', rgb(c.color)); }
+  var num = function (n) { return Number(n).toLocaleString('en-US'); };
+  var pad = function (i) { return (i < 9 ? '0' : '') + (i + 1); };
 
   /* ---------- language ---------- */
-  var lang = 'en';
-  try { lang = localStorage.getItem('dl-paths-lang') || 'en'; } catch (e) {}
-  var qm = /[?&]lang=(en|zh)/.exec(location.search); if (qm) lang = qm[1];
-  if (!C[lang]) lang = 'en';
+  var lang = null;
+  try { lang = localStorage.getItem('dl-paths-lang'); } catch (e) {}
+  var ql = Q.get('lang'); if (ql === 'zh' || ql === 'en') lang = ql;
+  if (lang !== 'zh' && lang !== 'en') lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
   function T(key) { return key.split('.').reduce(function (o, k) { return o == null ? o : o[k]; }, C[lang]); }
   function L(obj) { return obj ? (obj[lang] != null ? obj[lang] : obj.en) : ''; }
 
@@ -26,417 +36,234 @@
     zh: ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二']
   };
   function fill(s) {
-    return String(s)
-      .replace('{N}', WORD[lang][totals.count] || totals.count)
-      .replace('{count}', totals.count)
-      .replace('{lessons}', totals.lessons);
+    var w = WORD[lang][totals.count] || String(totals.count);
+    return String(s).replace(/\{N\}/g, w).replace(/\{n\}/g, w.toLowerCase())
+      .replace(/\{count\}/g, num(totals.count)).replace(/\{lessons\}/g, num(totals.lessons))
+      .replace(/\{demos\}/g, num(totals.demos)).replace(/\{stages\}/g, num(totals.stages));
   }
-
-  var ARROW = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg>';
-  function glyph(c) { return '<svg class="g-svg" viewBox="0 0 24 24" aria-hidden="true">' + (c.glyph || '<path d="M12 3 18 9a6.5 6.5 0 1 1-12 0Z"/>') + '</svg>'; }
+  /* a headline: *…* marks the emphasised part; each part stays on one line where there is room */
+  function headline(s) {
+    return fill(s).split('*').map(function (part, i) {
+      part = part.trim(); if (!part) return '';
+      return '<' + (i % 2 ? 'em' : 'span') + ' class="nb">' + esc(part) + '</' + (i % 2 ? 'em' : 'span') + '>';
+    }).filter(Boolean).join(lang === 'zh' ? '' : ' ');
+  }
+  var siteUrl = function (k) { return P.site[k] + '?lang=' + lang; };
+  var ext = function (url) { return ' href="' + url + '" target="_blank" rel="noopener"'; };
 
   /* ---------- render ---------- */
-  function renderHero() {
-    $('#heroKicker').textContent = fill(T('hero.kicker'));
-    $('#heroSub').textContent = T('hero.sub');
-    var parts = fill(T('hero.title')).split('*'), html = '', i = 0;
-    parts.forEach(function (part, pi) {
-      var toks = lang === 'zh' ? Array.from(part) : part.split(/(\s+)/);
-      toks.forEach(function (t) {
-        if (!t) return;
-        if (/^\s+$/.test(t)) { html += ' '; return; }
-        html += '<span class="w' + (pi % 2 ? ' g' : '') + '" style="--i:' + (i++) + '">' + esc(t) + '</span>';
-      });
-    });
-    $('#heroTitle').innerHTML = html;
-    $('#heroTitle').setAttribute('aria-label', fill(T('hero.title')).replace(/\*/g, ''));
-
-    var chips = $('#seekChips'); chips.innerHTML = '';
-    courses.forEach(function (c) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'schip'; b.dataset.id = c.id; tint(b, c);
-      b.innerHTML = '<i></i>' + esc(L(c.name));
-      b.addEventListener('click', function () { goTo(c.id); });
-      chips.appendChild(b);
-    });
-    $('#seekGo').setAttribute('aria-label', T('hero.go'));
-  }
-
-  function renderSteps() {
-    var box = $('#steps'), n = courses.length, other = lang === 'en' ? 'zh' : 'en';
-    box.innerHTML = courses.map(function (c, i) {
-      return '<section class="step" id="path-' + c.id + '" data-shot="course:' + c.id + '" data-scrim="0" data-rail="' + c.id + '">' +
-        '<article class="step-card glass" data-c="' + c.color + '">' +
-          '<div class="step-top"><span class="step-idx"><b>' + String(i + 1).padStart(2, '0') + '</b> / ' + String(n).padStart(2, '0') + '</span>' +
-          '<span class="subj"><i></i>' + esc(L(c.subject)) + '</span></div>' +
-          '<h3 class="step-name">' + esc(L(c.name)) + '</h3>' +
-          '<p class="step-alt">' + esc(c.name[other] || '') + '</p>' +
-          '<p class="step-line">' + esc(L(c.line)) + '</p>' +
-          '<div class="nums">' +
-            '<div><b>' + c.stages + '</b><span>' + T('step.stages') + '</span></div>' +
-            '<div><b>' + c.lessons + '</b><span>' + T('step.lessons') + '</span></div>' +
-            '<div><b>' + c.demos + '</b><span>' + T('step.demos') + '</span></div>' +
-          '</div>' +
-          '<ul class="tags">' + L(c.tags).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' +
-          '<div class="step-actions">' +
-            '<a class="btn btn-c" href="' + c.url + '" target="_blank" rel="noopener"><span>' + T('step.start') + '</span>' + ARROW + '</a>' +
-          '</div>' +
-        '</article></section>';
-    }).join('');
-    $$('.step-card', box).forEach(function (el, i) { tint(el, courses[i]); });
-
-    var rail = $('#rail');
-    rail.innerHTML = courses.map(function (c) {
-      return '<a href="#path-' + c.id + '" data-id="' + c.id + '"><span>' + esc(L(c.name)) + '</span><i></i></a>';
-    }).join('');
-    $$('a', rail).forEach(function (a, i) {
-      tint(a, courses[i]);
-      a.addEventListener('click', function (e) { e.preventDefault(); goTo(courses[i].id); });
-    });
-  }
-
-  function renderMarquee() {
-    var items = [];
-    courses.forEach(function (c) { L(c.tags).forEach(function (t) { items.push({ t: t, c: c }); }); });
-    // interleave courses so neighbours differ in colour
-    var byC = courses.map(function (c) { return L(c.tags).map(function (t) { return { t: t, c: c }; }); }), mixed = [];
-    for (var k = 0; k < 8; k++) byC.forEach(function (arr) { if (arr[k]) mixed.push(arr[k]); });
-    var one = mixed.map(function (x) { return '<span style="--c:' + x.c.color + '"><i></i>' + esc(x.t) + '</span>'; }).join('');
-    $('#marquee').innerHTML = one + one;
-  }
-
-  function renderCards() {
-    var box = $('#cards');
-    var html = courses.map(function (c, i) {
-      return '<a class="pcard glass reveal" style="--d:' + (i % 3) * 0.08 + 's;--dl:' + (-i * 1.3) + 's" href="' + c.url + '" target="_blank" rel="noopener">' +
-        '<div class="p-top"><span class="p-glyph">' + glyph(c) + '</span><span class="p-subj">' + esc(L(c.subject)) + '</span></div>' +
-        '<h3 class="p-name">' + esc(L(c.name)) + '</h3>' +
-        '<p class="p-alt">' + esc(c.name[lang === 'en' ? 'zh' : 'en'] || '') + '</p>' +
-        '<p class="p-line">' + esc(L(c.line)) + '</p>' +
-        '<div class="p-foot"><span><span class="p-st">' + c.stages + ' ' + T('step.stages') + ' · </span>' + c.lessons + ' ' + T('step.lessons') + '</span>' +
-        '<span class="p-open"><span>' + T('grid.open') + '</span>' + ARROW + '</span></div></a>';
-    }).join('');
-    if (P.showNext) {
-      html += '<div class="pcard next glass reveal"><span class="next-drop"><span></span></span><div><h3 class="p-name">' + T('grid.nextName') +
-        '</h3><p class="p-line">' + T('grid.nextLine') + '</p></div></div>';
+  function renderText() {
+    html.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    doc.title = T('meta.title');
+    var md = $('meta[name="description"]'); if (md) md.content = T('meta.desc');
+    if (lang === 'zh' && !$('#zhfont')) {
+      var l = doc.createElement('link'); l.id = 'zhfont'; l.rel = 'stylesheet';
+      l.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;600&family=Noto+Serif+SC:wght@500&display=swap';
+      doc.head.appendChild(l);
     }
-    box.innerHTML = html;
-    $$('.pcard', box).forEach(function (el, i) { if (courses[i]) tint(el, courses[i]); });
-    bindTilt();
+    $$('[data-t]').forEach(function (el) { var v = T(el.dataset.t); if (typeof v === 'string') el.textContent = fill(v); });
+    $$('[data-act="lang"]').forEach(function (b) { b.textContent = T('nav.lang'); });
+    $$('[data-site]').forEach(function (a) { a.href = siteUrl(a.dataset.site); });
+    $('#navLinks').setAttribute('aria-label', T('nav.main'));
+    $('.burger').setAttribute('aria-label', T('nav.menu'));
+    $('#seekInput').placeholder = T('courses.ph');
   }
 
-  function renderStats() {
-    var rows = [
-      [totals.count, T('stats.paths')], [totals.lessons, T('stats.lessons')], [totals.demos, T('stats.demos')],
-      [totals.stages, T('stats.stages')], [2, T('stats.langs')]
-    ];
-    $('#stats').innerHTML = rows.map(function (r, i) {
-      return '<div class="stat reveal" style="--d:' + i * 0.07 + 's"><b data-to="' + r[0] + '">' + r[0] + '</b><span>' + esc(r[1]) + '</span></div>';
+  function renderHero() {
+    $('#heroKicker').textContent = T('hero.kicker');
+    $('#heroTitle').innerHTML = headline(T('hero.title'));
+    $('#heroLede').textContent = T('hero.lede');
+    var two = function (long, short) { return short ? '<span class="l">' + esc(long) + '</span><span class="s">' + esc(short) + '</span>' : esc(long); };
+    $('#heroFacts').innerHTML = T('hero.facts').map(function (f) {
+      return '<div><dt>' + two(f[0], f[2]) + '</dt><dd>' + two(fill(f[1]), f[3]) + '</dd></div>';
     }).join('');
-    counted = false;
   }
 
-  var ART = [
-    '<svg viewBox="0 0 240 120" aria-hidden="true"><defs><linearGradient id="haGrad" x1="0" x2="1"><stop offset="0" stop-color="#F6CDB8"/><stop offset=".5" stop-color="#EAA6C8"/><stop offset="1" stop-color="#B9B6F2"/></linearGradient></defs>' +
-      '<path class="ha-path" d="M20 96 C 70 96, 70 60, 120 60 S 170 24, 220 24"/><path class="ha-live" d="M20 96 C 70 96, 70 60, 120 60 S 170 24, 220 24"/>' +
-      '<circle class="ha-dot" cx="20" cy="96" r="4"/><circle class="ha-dot" cx="120" cy="60" r="4"/><circle class="ha-dot" cx="220" cy="24" r="4"/></svg>',
-    '<svg viewBox="0 0 240 120" aria-hidden="true"><path class="ha-grid" d="M20 20v80h200M20 60h200M80 20v80M140 20v80M200 20v80"/>' +
-      '<path class="ha-curve" id="haCurve" d="M20 88 L112 88 L220 26"/><circle r="5" fill="#F6CDB8"><animateMotion dur="4s" repeatCount="indefinite" keyPoints="0;1;0" keyTimes="0;.5;1" calcMode="spline" keySplines=".4 0 .2 1;.4 0 .2 1"><mpath href="#haCurve"/></animateMotion></circle></svg>',
-    '<svg viewBox="0 0 240 120" aria-hidden="true"><rect class="ha-lock" x="78" y="18" width="84" height="84" rx="14"/>' +
-      '<path d="M120 36 L136 52 A22.6 22.6 0 1 1 104 52 Z" fill="#2E9FD6"><animate attributeName="opacity" values=".55;1;.55" dur="3s" repeatCount="indefinite"/></path>' +
-      '<path class="ha-lock" d="M92 92h56" opacity=".4"/></svg>'
-  ];
-  function renderHow() {
-    $('#howList').innerHTML = T('how.items').map(function (it, i) {
-      return '<div class="how-item glass reveal" style="--d:' + i * 0.1 + 's"><div class="how-art">' + ART[i % ART.length] + '</div><h3>' + esc(it.h) + '</h3><p>' + esc(it.p) + '</p></div>';
+  var curId = courses[0].id;
+  function renderCourses() {
+    var other = lang === 'en' ? 'zh' : 'en', K = T('courses');
+    $('#wkList').innerHTML = courses.map(function (c, i) {
+      return '<a class="wk-row" data-id="' + c.id + '"' + ext(c.url) + ' style="--c:' + c.color + '">' +
+        '<span class="n">' + pad(i) + '</span>' +
+        '<span class="wk-thumb" aria-hidden="true"><img src="assets/stills/' + c.id + '-s.jpg" alt="" width="192" height="192" loading="lazy" decoding="async"></span>' +
+        '<span class="wk-main"><span class="name">' + esc(L(c.name)) + '<i></i></span>' +
+          '<span class="tag">' + esc(L(c.subject)) + ' · ' + esc(c.name[other] || '') + '</span><span class="why" hidden></span></span>' +
+        '<span class="f" data-n="' + pad(i) + '" data-off="' + esc(K.saved) + '">' + c.lessons + ' ' + esc(K.lessons) + ' · ' + c.demos + ' ' + esc(K.demos) + '</span>' +
+        '<span class="go" aria-hidden="true">→</span></a>';
+    }).join('') + '<p class="wk-none" id="wkNone" hidden></p>';
+    $('#stage').innerHTML = courses.map(function (c, i) {
+      return '<a class="stage-p" data-id="' + c.id + '"' + ext(c.url) + ' tabindex="-1" style="--c:' + c.color + '55">' +
+        '<img src="assets/stills/' + c.id + '.jpg" alt="" width="1000" height="1000" loading="lazy" decoding="async">' +
+        '<span class="stage-top"><span>' + pad(i) + ' · ' + esc(L(c.subject)) + '</span><span>' + esc(c.name[other] || '') + '</span></span>' +
+        '<span class="stage-body"><span class="stage-name">' + esc(L(c.name)) + '</span>' +
+          '<span class="stage-line">' + esc(L(c.line)) + '</span>' +
+          '<span class="stage-tags">' + L(c.tags).map(function (t) { return '<span>' + esc(t) + '</span>'; }).join('') + '</span>' +
+          '<span class="stage-facts"><span>' + c.stages + ' ' + esc(K.stages) + '</span><span>' + c.lessons + ' ' + esc(K.lessons) + '</span><span>' + c.demos + ' ' + esc(K.demos) + '</span>' +
+            '<span class="go">' + esc(K.enter) + ' <span aria-hidden="true">→</span></span></span></span></a>';
     }).join('');
+    /* a picture that is missing (a course added before its stills were made) leaves the course colour showing */
+    $$('#wkList img, #stage img').forEach(function (im) { im.addEventListener('error', function () { im.remove(); }); });
+    $$('.wk-row').forEach(function (r) {
+      r.addEventListener('mouseenter', function () { pick(r.dataset.id); });
+      r.addEventListener('focus', function () { pick(r.dataset.id); });
+    });
+    pick(curId);
+    applySearch();
+  }
+  /* the list drives the stage beside it */
+  function pick(id) {
+    curId = id;
+    $$('.wk-row').forEach(function (r) { r.classList.toggle('on', r.dataset.id === id); });
+    $$('.stage-p').forEach(function (x) { x.classList.toggle('on', x.dataset.id === id); });
+  }
+
+  function renderSections() {
+    var PR = T('promise'), M = T('more');
+    $('#promiseTitle').innerHTML = headline(PR.title);
+    $('#promiseItems').innerHTML = PR.items.map(function (it) {
+      if (!OFFLINE && it.alt) it = it.alt;
+      return '<div><p class="k">' + esc(it.k) + '</p><h3>' + esc(it.h) + '</h3><p>' + esc(fill(it.p)) + '</p></div>';
+    }).join('');
+    $('#howRows').innerHTML = T('how.rows').map(function (r, i) {
+      return '<div class="row rv"><h3 class="h3"><span>' + pad(i) + '</span>' + esc(r.h) + '</h3><p>' + esc(r.p) + '</p><p class="f">' + esc(fill(!OFFLINE && r.fAlt ? r.fAlt : r.f)) + '</p></div>';
+    }).join('');
+    var tile = function (k, url) {
+      return '<a class="tile ' + k + ' rv"' + ext(url) + '><span class="k"><i></i>' + esc(M[k].k) + '</span><span class="tile-name">' + esc(M[k].name) + '</span>' +
+        '<span class="tile-tag">' + esc(M[k].line) + ' <span aria-hidden="true">↗</span></span></a>';
+    };
+    $('#tiles').innerHTML = tile('base', siteUrl('base')) + tile('labs', siteUrl('home'));
   }
 
   function renderFooter() {
-    $('#footPaths').innerHTML = courses.map(function (c) {
-      return '<li><a href="' + c.url + '" target="_blank" rel="noopener" style="--c:' + c.color + '"><i></i>' + esc(L(c.name)) + '</a></li>';
-    }).join('');
-    $$('[data-home]').forEach(function (a) { a.href = P.site.home; });
-    $$('[data-privacy]').forEach(function (a) { a.href = P.site.privacy + '?lang=' + lang; });
-    $('#mailBtn').href = $('#footMail').href = 'mailto:' + P.site.email;
-    $('#footMail').textContent = $('#mailLine').textContent = P.site.email;
+    var F = T('foot');
+    var col = function (title, links, cls) { return '<div class="foot-col' + (cls ? ' ' + cls : '') + '"><span class="mono">' + esc(title) + '</span>' + links + '</div>'; };
+    var a = function (url, label) { return '<a' + ext(url) + '>' + esc(label) + '</a>'; };
+    $('#footNav').innerHTML =
+      col(F.courses, '<div class="two">' + courses.map(function (c) { return a(c.url, L(c.name)); }).join('') + '</div>', 'wide') +
+      col(F.community, a(siteUrl('base'), F.base) + '<a href="#top">' + esc(F.paths) + '</a>') +
+      col(F.company, a(siteUrl('about'), F.about) + '<a href="mailto:' + P.site.email + '">' + esc(F.contact) + '</a>') +
+      col(F.legal, a(siteUrl('privacy'), F.privacy) + a(siteUrl('terms'), F.terms));
   }
 
-  function renderText() {
-    $$('[data-t]').forEach(function (el) { var v = T(el.dataset.t); if (typeof v === 'string') el.textContent = fill(v); });
-    $$('[data-t-aria]').forEach(function (el) { var v = T(el.dataset.tAria); if (typeof v === 'string') el.setAttribute('aria-label', v); });
-    $('#menuBtn').setAttribute('aria-label', T('nav.menu'));
-    var other = lang === 'en' ? '中文' : 'EN';
-    $('#langBtn').textContent = other; $('#langBtn2').textContent = other;
-    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
-    if (lang === 'zh' && !$('#notoSC')) {
-      var l = document.createElement('link'); l.id = 'notoSC'; l.rel = 'stylesheet';
-      l.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500&display=swap';
-      document.head.appendChild(l);
-    }
+  function renderSheet() {
+    var N = T('nav'), M = T('more'), open = $('#sheet').classList.contains('open');
+    var item = function (url, name, small, color, arrow) {
+      return '<a class="sheet-item"' + ext(url) + ' style="--c:' + color + '"><i></i><span>' + esc(name) + '</span><small>' + esc(small) + '</small><span class="go" aria-hidden="true">' + arrow + '</span></a>';
+    };
+    $('#sheet').innerHTML =
+      '<div class="sheet-top"><a class="logo" href="#top" aria-label="Droplet Paths"><img src="assets/logo-horizontal-dark-t.png" alt="Droplet Labs" width="1422" height="314"><i aria-hidden="true"></i><span>Paths</span></a>' +
+        '<button class="sheet-x" type="button" data-act="menu" aria-label="' + esc(N.close) + '">×</button></div>' +
+      '<nav class="sheet-nav" aria-label="' + esc(N.menu) + '">' +
+        '<div class="sheet-group"><p>' + esc(N.courses) + '</p>' + courses.map(function (c) { return item(c.url, L(c.name), L(c.subject), c.color, '→'); }).join('') + '</div>' +
+        '<a class="sheet-big" href="#how"><span>' + esc(N.how) + '</span><span aria-hidden="true">→</span></a>' +
+        '<div class="sheet-group"><p>' + esc(M.label) + '</p>' + item(siteUrl('base'), M.base.name, M.base.line, '#8FBF9F', '↗') + item(siteUrl('home'), M.labs.name, M.labs.line, '#F4F4F1', '↗') + '</div>' +
+      '</nav>' +
+      '<div class="sheet-foot"><button type="button" data-act="lang">' + esc(N.lang) + '</button><a href="#offRow" id="sheetOff">' + esc(N.offline) + '</a><span>' + esc(P.site.email) + '</span></div>';
+    if (open) setMenu(true);
   }
 
   function renderAll() {
-    renderText(); renderHero(); renderSteps(); renderMarquee(); renderCards(); renderStats(); renderHow(); renderFooter(); renderPanel();
-    observeReveals(); restartTyping(); scrimEls = null;
-    if (input && input.value.trim()) runSearch();
+    renderText(); renderHero(); renderCourses(); renderSections(); renderFooter(); renderSheet();
+    observeReveals(); onScroll();
     window.dispatchEvent(new CustomEvent('dl:layout'));
   }
 
+  /* ---------- search: every related course, best match first ---------- */
+  var input = $('#seekInput'), countEl = $('#seekCount');
+  var find = window.PathSearch ? window.PathSearch.create(courses) : function () { return []; };
+  function applySearch() {
+    var q = input.value.trim(), K = T('courses'), list = $('#wkList'), none = $('#wkNone');
+    var hits = q ? find(q, lang) : null, shown = [];
+    var rows = {}; $$('.wk-row').forEach(function (r) { rows[r.dataset.id] = r; });
+    var order = hits ? hits.map(function (h) { return h.c.id; }) : courses.map(function (c) { return c.id; });
+    courses.forEach(function (c) { var r = rows[c.id]; r.hidden = order.indexOf(c.id) < 0; var w = $('.why', r); w.hidden = true; w.textContent = ''; });
+    order.forEach(function (id, i) {
+      var r = rows[id]; list.insertBefore(r, none); shown.push(id);
+      if (hits && hits[i].why.length) { var w = $('.why', r); w.textContent = K.matched + ' · ' + hits[i].why.join(' · '); w.hidden = false; }
+    });
+    none.hidden = !(hits && !hits.length);
+    none.textContent = K.none.replace('{q}', q);
+    countEl.textContent = !hits ? fill(K.all) : hits.length === 1 ? K.one : hits.length ? K.results.replace('{n}', hits.length) : '';
+    if (shown.length && (hits || shown.indexOf(curId) < 0)) pick(shown[0]);
+  }
+  input.addEventListener('input', applySearch);
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (input.value) { input.value = ''; applySearch(); } else input.blur(); }
+    else if (e.key === 'Enter') { var r = $('.wk-row:not([hidden])'); if (r && input.value.trim()) r.click(); }
+  });
+  doc.addEventListener('keydown', function (e) {
+    var tag = (e.target.tagName || '').toLowerCase();
+    if (e.key === '/' && tag !== 'input' && tag !== 'textarea' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); input.focus(); }
+    if (e.key === 'Escape') setMenu(false);
+  });
+
+  /* ---------- language switch, phone menu ---------- */
   function setLang(l) {
     lang = l; try { localStorage.setItem('dl-paths-lang', l); } catch (e) {}
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
     renderAll();
   }
-  $('#langBtn').addEventListener('click', function () { setLang(lang === 'en' ? 'zh' : 'en'); });
-  $('#langBtn2').addEventListener('click', function () { setLang(lang === 'en' ? 'zh' : 'en'); });
-
-  /* ---------- navigation ---------- */
-  function scrollToEl(el) {
-    var r = el.getBoundingClientRect();
-    var top = window.scrollY + r.top + (r.height > innerHeight ? r.height / 2 - innerHeight / 2 : 0) - (r.height > innerHeight ? 0 : 80);
-    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  function setMenu(open) {
+    var s = $('#sheet');
+    s.classList.toggle('open', open); s.setAttribute('aria-hidden', String(!open));
+    $('.burger').setAttribute('aria-expanded', String(open));
+    doc.body.style.overflow = open ? 'hidden' : '';
+    var off = $('#sheetOff'); if (off) off.hidden = $('#offRow').hidden;
   }
-  function goTo(id) { var el = document.getElementById('path-' + id); if (el) scrollToEl(el); }
-  window.addEventListener('dl:pick', function (e) { goTo(e.detail.id); });
-  document.addEventListener('click', function (e) {
-    var a = e.target.closest && e.target.closest('a[href^="#"]');
-    if (!a || a.closest('#rail')) return;
-    var id = a.getAttribute('href').slice(1);
-    var el = id === 'top' ? document.body : document.getElementById(id);
-    if (!el) return;
-    e.preventDefault();
-    if (id === 'top') window.scrollTo({ top: 0, behavior: 'smooth' }); else scrollToEl(el);
+  doc.addEventListener('click', function (e) {
+    var t = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (t && t.dataset.act === 'lang') { setLang(lang === 'zh' ? 'en' : 'zh'); return; }
+    if (t && t.dataset.act === 'menu') { setMenu(!$('#sheet').classList.contains('open')); return; }
+    if (e.target.closest && e.target.closest('.sheet a')) setMenu(false);
   });
 
-  /* ---------- search: every related path, ranked ---------- */
-  var seek = $('#seek'), input = $('#seekInput'), ph = $('#seekPh'), msg = $('#seekMsg'), box = $('#seekResults');
-  var find = window.PathSearch ? window.PathSearch.create(courses) : function () { return []; };
-  var hits = [], active = 0;
-  function showBox(on) {
-    box.hidden = !on; input.setAttribute('aria-expanded', on ? 'true' : 'false');
-    seek.classList.toggle('open', on);
-    if (on) requestAnimationFrame(fitResults);
-  }
-  // If the list would run past the bottom of the screen (or the phone keyboard), glide the page up
-  // so the search card sits just under the nav and the results are readable.
-  function fitResults() {
-    if (box.hidden) return;
-    var vh = window.visualViewport ? window.visualViewport.height : innerHeight;
-    var s = seek.getBoundingClientRect(), need = Math.min(box.scrollHeight, 380);
-    var over = s.bottom + 10 + need + 16 - vh;
-    if (over <= 8) return;
-    var room = s.top - (nav.getBoundingClientRect().bottom + 12);
-    var by = Math.min(over, room);
-    if (by > 8) window.scrollBy({ top: by, behavior: 'smooth' });
-  }
-  function setActive(i) {
-    var rows = $$('.sr-row', box); if (!rows.length) return;
-    active = (i + rows.length) % rows.length;
-    rows.forEach(function (r, k) { r.classList.toggle('on', k === active); r.setAttribute('aria-selected', k === active ? 'true' : 'false'); });
-    input.setAttribute('aria-activedescendant', rows[active].id);
-    var r = rows[active], top = r.offsetTop, bot = top + r.offsetHeight;
-    if (top < box.scrollTop + 40) box.scrollTop = Math.max(0, top - 40); else if (bot > box.scrollTop + box.clientHeight) box.scrollTop = bot - box.clientHeight;
-  }
-  function runSearch() {
-    var q = input.value, qt = q.trim();
-    seek.classList.toggle('typing', q.length > 0);
-    seek.classList.toggle('filtering', qt.length > 0);
-    msg.hidden = true;
-    hits = qt ? find(qt, lang) : [];
-    $$('.schip').forEach(function (b) { b.classList.toggle('hit', hits.some(function (h) { return h.c.id === b.dataset.id; })); });
-    if (!qt) { box.innerHTML = ''; showBox(false); input.removeAttribute('aria-activedescendant'); return; }
-    if (!hits.length) {
-      box.innerHTML = '<p class="sr-empty">' + esc(T('hero.noMatch').replace('{q}', qt)) + '</p>';
-      showBox(true); input.removeAttribute('aria-activedescendant'); return;
-    }
-    var head = hits.length === 1 ? T('hero.resultsOne') : T('hero.results').replace('{n}', hits.length);
-    box.innerHTML = '<div class="sr-head"><span>' + esc(head) + '</span><span class="sr-hint">' + esc(T('hero.hint')) + '</span></div>' +
-      hits.map(function (h, i) {
-        var c = h.c;
-        return '<div class="sr-row" role="option" id="sr-' + i + '" data-id="' + c.id + '" style="--c:' + c.color + ';--c-rgb:' + rgb(c.color) + '">' +
-          '<a class="sr-link" href="' + c.url + '" target="_blank" rel="noopener" tabindex="-1">' +
-            '<span class="sr-glyph">' + glyph(c) + '</span>' +
-            '<span class="sr-main"><b>' + esc(L(c.name)) + '</b><small>' + esc(L(c.subject)) + ' · ' + c.lessons + ' ' + esc(T('step.lessons')) + '</small>' +
-            (h.why.length ? '<span class="sr-why">' + esc(T('hero.matched')) + ': ' + h.why.map(esc).join(' · ') + '</span>'
-                          : '<span class="sr-why">' + esc(L(c.line)) + '</span>') + '</span>' +
-            '<span class="sr-open">' + esc(T('hero.open')) + ARROW + '</span>' +
-          '</a>' +
-          '<button type="button" class="sr-det" tabindex="-1" data-id="' + c.id + '">' + esc(T('hero.details')) + '</button>' +
-        '</div>';
-      }).join('');
-    showBox(true); setActive(0); box.scrollTop = 0;
-  }
-  input.addEventListener('input', runSearch);
-  input.addEventListener('focus', function () { if (input.value.trim()) showBox(true); });
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', function () { if (document.activeElement === input) fitResults(); });
-  input.addEventListener('keydown', function (e) {
-    if (e.key === 'ArrowDown' && hits.length) { e.preventDefault(); if (box.hidden) showBox(true); setActive(active + 1); }
-    else if (e.key === 'ArrowUp' && hits.length) { e.preventDefault(); setActive(active - 1); }
-    else if (e.key === 'Escape') { if (input.value) { input.value = ''; runSearch(); } else input.blur(); }
-  });
-  function openActive() { var row = $$('.sr-row', box)[active]; if (row) $('.sr-link', row).click(); }
-  seek.addEventListener('submit', function (e) {
-    e.preventDefault();
-    if (!input.value.trim()) { scrollToEl($('#all')); return; }
-    if (hits.length) openActive(); else showBox(true);
-  });
-  box.addEventListener('pointermove', function (e) {
-    var row = e.target.closest('.sr-row'); if (!row) return;
-    var i = $$('.sr-row', box).indexOf(row); if (i !== active) setActive(i);
-  });
-  box.addEventListener('click', function (e) {
-    var d = e.target.closest('.sr-det');
-    if (d) { e.preventDefault(); showBox(false); goTo(d.dataset.id); }
-  });
-  document.addEventListener('pointerdown', function (e) { if (!box.hidden && !seek.contains(e.target)) showBox(false); });
-
-  function focusSearch() {
-    setPanel(false);
-    var go = function () { input.focus({ preventScroll: true }); if (input.value.trim()) showBox(true); };
-    if (scrollY < 4) return go();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    var t0 = performance.now();
-    (function wait() { if (scrollY < 4 || performance.now() - t0 > 1400) go(); else requestAnimationFrame(wait); })();
-  }
-  $('#searchBtn').addEventListener('click', focusSearch);
-  document.addEventListener('keydown', function (e) {
-    var tag = (e.target.tagName || '').toLowerCase();
-    if (e.key === '/' && tag !== 'input' && tag !== 'textarea' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); focusSearch(); }
-    if (e.key === 'Escape') setPanel(false);
-  });
-
-  /* ---------- nav: all-paths panel ---------- */
-  var panel = $('#pathsPanel'), pathsBtn = $('#pathsBtn'), menuBtn = $('#menuBtn');
-  function renderPanel() {
-    $('#ppGrid').innerHTML = courses.map(function (c) {
-      return '<a class="pp-item" href="' + c.url + '" target="_blank" rel="noopener" style="--c:' + c.color + ';--c-rgb:' + rgb(c.color) + '">' +
-        '<span class="pp-glyph">' + glyph(c) + '</span>' +
-        '<span class="pp-txt"><b>' + esc(L(c.name)) + '</b><small>' + esc(L(c.subject)) + '</small></span>' +
-        '<em>' + c.lessons + ' ' + esc(T('step.lessons')) + '</em></a>';
-    }).join('');
-  }
-  var panelY = 0;
-  function setPanel(on) {
-    if (on === !panel.hidden) return;
-    panel.hidden = !on; panelY = scrollY;
-    nav.classList.toggle('open', on);
-    pathsBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
-    menuBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
-  }
-  pathsBtn.addEventListener('click', function () { setPanel(panel.hidden); });
-  menuBtn.addEventListener('click', function () { setPanel(panel.hidden); });
-  panel.addEventListener('click', function (e) { if (e.target.closest('a')) setTimeout(function () { setPanel(false); }, 60); });
-  document.addEventListener('pointerdown', function (e) {
-    if (!panel.hidden && !panel.contains(e.target) && !pathsBtn.contains(e.target) && !menuBtn.contains(e.target)) setPanel(false);
-  });
-  window.addEventListener('scroll', function () { if (!panel.hidden && Math.abs(scrollY - panelY) > 80) setPanel(false); }, { passive: true });
-
-  var typeTimer = null;
-  function restartTyping() {
-    clearTimeout(typeTimer);
-    var asks = courses.map(function (c) { return L(c.ask) + '…'; }), ai = 0, ci = 0, dir = 1;
-    function tick() {
-      var s = asks[ai];
-      if (dir > 0) { ci++; ph.textContent = s.slice(0, ci); if (ci >= s.length) { dir = -1; return (typeTimer = setTimeout(tick, 1900)); } }
-      else { ci -= 2; ph.textContent = s.slice(0, Math.max(0, ci)); if (ci <= 0) { dir = 1; ci = 0; ai = (ai + 1) % asks.length; return (typeTimer = setTimeout(tick, 350)); } }
-      typeTimer = setTimeout(tick, dir > 0 ? 42 + Math.random() * 40 : 18);
-    }
-    ph.textContent = ''; typeTimer = setTimeout(tick, 2100);
-  }
-
-  /* ---------- reveal + counters ---------- */
-  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (ents) {
-    ents.forEach(function (en) {
-      if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); if (en.target.classList.contains('stat')) countUp(); }
-    });
-  }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' }) : null;
-  function observeReveals() {
-    $$('.reveal:not(.in), .step-card:not(.in)').forEach(function (el) { if (io) io.observe(el); else el.classList.add('in'); });
-  }
-  var counted = false;
-  function countUp() {
-    if (counted) return; counted = true;
-    $$('.stat b').forEach(function (b) {
-      var to = +b.dataset.to, t0 = performance.now(), dur = 1800;
-      (function f(now) {
-        var t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(2, -10 * t);
-        b.textContent = Math.round(to * (t === 1 ? 1 : e)); if (t < 1) requestAnimationFrame(f);
-      })(t0);
-    });
-  }
-
-  /* ---------- tilt ---------- */
-  function bindTilt() {
-    if (!fine) return;
-    $$('.pcard').forEach(function (el) {
-      el.addEventListener('pointermove', function (e) {
-        var r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-        el.classList.add('tilting');
-        el.style.setProperty('--ry', ((x - 0.5) * 14).toFixed(2) + 'deg');
-        el.style.setProperty('--rx', ((0.5 - y) * 12).toFixed(2) + 'deg');
-        el.style.setProperty('--gx', (x * 100).toFixed(1) + '%');
-        el.style.setProperty('--gy', (y * 100).toFixed(1) + '%');
-      });
-      el.addEventListener('pointerleave', function () {
-        el.classList.remove('tilting'); el.style.setProperty('--rx', '0deg'); el.style.setProperty('--ry', '0deg');
-      });
-    });
-  }
-
-  /* magnetic buttons */
-  if (fine) {
-    document.addEventListener('pointermove', function (e) {
-      var b = e.target.closest && e.target.closest('.btn, .seek-go');
-      $$('.btn.mag, .seek-go.mag').forEach(function (m) { if (m !== b) { m.classList.remove('mag'); m.style.transform = ''; } });
-      if (!b || b.closest('.pcard')) return;
-      var r = b.getBoundingClientRect();
-      b.classList.add('mag');
-      b.style.transform = 'translate(' + ((e.clientX - r.left - r.width / 2) * 0.18).toFixed(1) + 'px,' + ((e.clientY - r.top - r.height / 2) * 0.25).toFixed(1) + 'px)';
-    });
-  }
-
-  /* ---------- scroll state: nav, scrim, rail ---------- */
-  var scrim = $('#scrim'), rail = $('#rail'), ticking = false, scrimEls = null;
+  /* ---------- the film: pinned while the headline and the page scroll over it ----------
+     --p (0..1) is how far the page has come up over it; --m lets the headline dissolve as it passes under the nav.
+     The nav is clear over the film and takes the page colour after it. Once the page has covered the film,
+     the 3D scene stops drawing (scene.js listens for dl:film). */
+  var nav = $('#nav'), filmEl = $('#film'), topEl = $('#filmTop'), over = $('#over');
+  var covered = null, ticking = false;
   function onScroll() {
     ticking = false;
-    nav.classList.toggle('scrolled', scrollY > 30);
-    var mid = innerHeight / 2, scr = 0, railId = null;
-    if (!scrimEls) scrimEls = $$('[data-scrim]');
-    scrimEls.forEach(function (s) {
-      var r = s.getBoundingClientRect();
-      if (r.top <= mid && r.bottom > mid) { scr = +s.dataset.scrim; if (s.dataset.rail) railId = s.dataset.rail; }
+    var y = over.getBoundingClientRect().top, vh = filmEl.offsetHeight || innerHeight || 1;
+    var p = Math.max(0, Math.min(1, 1 - y / vh));
+    window.__dlP = p;
+    filmEl.style.setProperty('--p', p.toFixed(3));
+    topEl.style.setProperty('--m', Math.max(0, -topEl.getBoundingClientRect().top).toFixed(1) + 'px');
+    var navB = nav.getBoundingClientRect().bottom;
+    /* once the page reaches the bar, the bar turns solid and the film behind it stops drawing */
+    nav.classList.toggle('t-film', y > navB + 2);
+    var c = y <= navB + 2;
+    if (c !== covered) { covered = c; window.dispatchEvent(new CustomEvent('dl:film', { detail: { covered: c } })); }
+    $$('#navLinks a[href^="#"]').forEach(function (a) {
+      var el = doc.getElementById(a.getAttribute('href').slice(1)), r = el && el.getBoundingClientRect();
+      a.classList.toggle('on', !!r && r.top <= navB + 40 && r.bottom > navB + 40);
     });
-    var foot = $('.foot').getBoundingClientRect(); if (foot.top < mid) scr = 1;
-    if (scrim.style.opacity !== String(scr)) scrim.style.opacity = scr;
-    rail.classList.toggle('on', !!railId);
-    $$('a', rail).forEach(function (a) { a.classList.toggle('on', a.dataset.id === railId); });
-    var secs = ['all', 'river', 'how'], cur = null;
-    secs.forEach(function (id) { var el = document.getElementById(id), r = el.getBoundingClientRect(); if (r.top <= mid && r.bottom > mid) cur = id; });
-    $$('.nav-links a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('href') === '#' + cur); });
-    pathsBtn.classList.toggle('on', cur === 'all');
   }
-  window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
-  window.addEventListener('resize', onScroll);
+  function queue() { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }
+  window.addEventListener('scroll', queue, { passive: true });
+  window.addEventListener('resize', queue);
+
+  /* ---------- reveal on scroll ---------- */
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (ents) {
+    ents.forEach(function (en) { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+  }, { threshold: 0.06, rootMargin: '0px 0px -5% 0px' }) : null;
+  function observeReveals() {
+    var els = $$('.rv:not(.in)');
+    if (!io) { els.forEach(function (el) { el.classList.add('in'); }); return; }
+    els.forEach(function (el) { io.observe(el); });
+    setTimeout(function () { els.forEach(function (el) { var r = el.getBoundingClientRect(); if (r.top < innerHeight && r.bottom > 0) el.classList.add('in'); }); }, 1200);
+  }
 
   /* ---------- boot ---------- */
-  // debug: ?y=1200 renders the page as if scrolled to 1200px (screenshots of scrolled pages fail in some headless setups)
-  var fy = /[?&]y=(\d+)/.exec(location.search);
-  if (fy) { window.__fakeY = +fy[1]; $$('main, .foot').forEach(function (el) { el.style.transform = 'translateY(-' + fy[1] + 'px)'; }); }
-  window.DLPaths = { get lang() { return lang; }, L: L, T: T };
+  window.DLPaths = { get lang() { return lang; }, L: L, T: T, offline: OFFLINE };
   renderAll();
-  var fat = /[?&]at=([\w:-]+)/.exec(location.search), fel = fat && document.querySelector('[data-shot="' + fat[1] + '"]');
-  if (fel) {
-    var fr = fel.getBoundingClientRect(), fyv = Math.max(0, Math.round(fr.top + fr.height / 2 - innerHeight / 2));
-    window.__fakeY = fyv; $$('main, .foot').forEach(function (el) { el.style.transform = 'translateY(-' + fyv + 'px)'; });
+  var qq = Q.get('q'); if (qq) { input.value = qq; applySearch(); }
+  if (Q.has('menu')) setMenu(true);
+  /* the 3D scene loads after the page has drawn; the still picture shows until its first frames are ready */
+  window.addEventListener('dl:ready', function () { if (!doc.body.classList.contains('no-webgl')) filmEl.classList.add('live'); });
+  if (!STATIC) {
+    var s = doc.createElement('script'); s.type = 'module'; s.src = 'scene.js?v=8';
+    doc.body.appendChild(s);
   }
-  // ?q=bitcoin opens the page with that search already run (shareable)
-  var qq = /[?&]q=([^&]+)/.exec(location.search);
-  if (qq) { try { input.value = decodeURIComponent(qq[1].replace(/\+/g, ' ')); } catch (e) {} runSearch(); }
-  if (/[?&]menu(&|$)/.test(location.search)) setPanel(true);
-  onScroll();
-  function ready() { document.body.classList.add('ready'); }
-  window.addEventListener('dl:ready', function () { setTimeout(ready, 250); });
-  setTimeout(ready, 3200);
-  if (/[?&]nl(&|$)/.test(location.search)) ready();
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { window.dispatchEvent(new CustomEvent('dl:layout')); });
 })();
