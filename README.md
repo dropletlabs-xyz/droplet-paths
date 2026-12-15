@@ -1,6 +1,6 @@
 # Droplet Paths
 
-> 🔗 **Live** — <https://dropletlabs-xyz.github.io/droplet-paths/> (repo `dropletlabs-xyz/droplet-paths`, GitHub Pages from `main`; push = deploy)
+> 🔗 **Live** — <https://paths.dropletlabs.xyz/> (repo `dropletlabs-xyz/droplet-paths`, GitHub Pages from `main`; push = deploy. The `CNAME` file sets the address; DNS is a CNAME record in Cloudflare to `dropletlabs-xyz.github.io`)
 >
 > The courses themselves are served from <https://evidex-cloud.github.io/>. The earlier version of this page is still at that address, and it is the only place where offline saving works.
 
