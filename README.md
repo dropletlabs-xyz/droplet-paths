@@ -1,6 +1,8 @@
 # Droplet Paths
 
-> 🔗 **Live** — <https://evidex-cloud.github.io/>
+> 🔗 **Live** — <https://dropletlabs-xyz.github.io/droplet-paths/> (repo `dropletlabs-xyz/droplet-paths`, GitHub Pages from `main`; push = deploy)
+>
+> The courses themselves are served from <https://evidex-cloud.github.io/>. The earlier version of this page is still at that address, and it is the only place where offline saving works.
 
 The landing page for every Droplet Labs course. It follows the design system of the main site (<https://dropletlabs.xyz>) in the Paths night colours: a pinned film at the top, a rounded sheet that slides over it, a course list with a stage beside it, and the same footer.
 
